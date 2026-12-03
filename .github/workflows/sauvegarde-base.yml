@@ -1,0 +1,80 @@
+# Sauvegarde quotidienne de la base Supabase (le plan gratuit de Supabase n'en fait aucune).
+# Rôles, schéma et données sont exportés avec la CLI Supabase, puis CHIFFRÉS (AES-256, gpg) avant
+# d'être conservés 30 jours comme artefact du workflow. Le dépôt étant public, rien n'est jamais
+# stocké en clair : sans la phrase secrète, l'archive est illisible.
+# Mise en place et restauration : docs/SAUVEGARDES.md.
+name: Sauvegarde de la base
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # chaque jour à 03 h 17 (UTC = heure de Conakry)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde-base
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Vérifier la configuration
+        id: config
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::warning::Secrets SUPABASE_DB_URL et BACKUP_PASSPHRASE absents : aucune sauvegarde (voir docs/SAUVEGARDES.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
+            echo "::error::BACKUP_PASSPHRASE doit contenir au moins 20 caractères."
+            exit 1
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.config.outputs.ok == 'true'
+        with:
+          version: 3.5.0
+
+      - name: Exporter rôles, schéma et données
+        if: steps.config.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p dump
+          supabase db dump --remote="$SUPABASE_DB_URL" -f dump/roles.sql --role-only
+          supabase db dump --remote="$SUPABASE_DB_URL" -f dump/schema.sql
+          supabase db dump --remote="$SUPABASE_DB_URL" -f dump/data.sql --data-only --use-copy \
+            -x "storage.buckets_vectors" -x "storage.vector_indexes"
+          test -s dump/schema.sql && test -s dump/data.sql
+
+      - name: Chiffrer l'archive
+        if: steps.config.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          name="yen-base-$(date -u +%Y-%m-%dT%H%M)Z"
+          tar -czf "$name.tar.gz" -C dump .
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            -o "$name.tar.gz.gpg" "$name.tar.gz" <<< "$BACKUP_PASSPHRASE"
+          sha256sum "$name.tar.gz.gpg" > "$name.tar.gz.gpg.sha256"
+          shred -u "$name.tar.gz" dump/*.sql
+          echo "ARCHIVE=$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.config.outputs.ok == 'true'
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: |
+            ${{ env.ARCHIVE }}.tar.gz.gpg
+            ${{ env.ARCHIVE }}.tar.gz.gpg.sha256
+          retention-days: 30
+          if-no-files-found: error

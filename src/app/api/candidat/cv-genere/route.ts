@@ -7,7 +7,7 @@ import { generateCvPdf } from "@/features/cv/generate";
 /** CV PDF généré à partir des données validées du profil du candidat connecté. */
 export async function GET() {
   const session = await getSession();
-  if (!session?.candidateId) return new NextResponse("Accès refusé", { status: 403 });
+  if (!session?.candidateId || !session.profile.is_active) return new NextResponse("Accès refusé", { status: 403 });
   const supabase = await createClient();
   const bundle = await loadCandidateBundle(supabase, session.candidateId);
   if (!bundle) return new NextResponse("Profil introuvable", { status: 404 });

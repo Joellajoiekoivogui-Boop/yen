@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
+import { signReceipt } from "@/features/documents/receipt";
 
 const root = path.resolve(__dirname, "../..");
 
@@ -67,4 +68,10 @@ export async function grantRole(db: Db, userId: string, role: string) {
 export async function candidateId(db: Db, userId: string): Promise<string> {
   const r = await db.query("select id from public.candidate_profiles where user_id = $1", [userId]);
   return r.rows[0].id;
+}
+
+/** Reçu de dépôt signé comme le ferait le serveur du site (clé lue dans private.app_secrets). */
+export async function signedReceipt(db: Db, payload: string, nowS?: number): Promise<string> {
+  const r = await db.query("select value from private.app_secrets where name = 'upload_signing_key'");
+  return signReceipt(payload, r.rows[0].value as string, nowS);
 }

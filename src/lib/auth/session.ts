@@ -7,6 +7,7 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { STAFF_ROLES, type AppRole } from "@/lib/labels";
 import { isPermission, type Permission } from "./permissions";
+import { authenticatedAt, sessionExpired, SESSION_MAX_AGE_S, STAFF_SESSION_MAX_AGE_S } from "./session-policy";
 
 export interface SessionProfile {
   id: string;
@@ -44,6 +45,9 @@ export const getSession = cache(async (): Promise<SessionContext | null> => {
   const { data: auth } = await supabase.auth.getClaims();
   const claims = auth?.claims;
   if (!claims?.sub) return null;
+  // durée maximale d'une session (voir session-policy.ts) : au-delà, nouvelle connexion exigée
+  const authAt = authenticatedAt(claims);
+  if (sessionExpired(authAt, SESSION_MAX_AGE_S)) return null;
   const user = { id: claims.sub, email: typeof claims.email === "string" ? claims.email : undefined };
 
   const [profileRes, rolesRes, permsRes, candRes, membershipRes] = await Promise.all([
@@ -63,6 +67,9 @@ export const getSession = cache(async (): Promise<SessionContext | null> => {
 
   if (!profileRes.data) return null;
   const roles = (rolesRes.data ?? []).map((r) => r.role as AppRole);
+  const isStaff = roles.some((r) => STAFF_ROLES.includes(r));
+  // personnel : 12 heures au plus (la base retire aussi ses droits au-delà, migration 17)
+  if (isStaff && sessionExpired(authAt, STAFF_SESSION_MAX_AGE_S)) return null;
   const permissions = new Set<Permission>(
     ((permsRes.data as string[] | null) ?? []).filter(isPermission),
   );
@@ -75,7 +82,7 @@ export const getSession = cache(async (): Promise<SessionContext | null> => {
     permissions,
     candidateId: candRes.data?.id ?? null,
     partnerOrganizationIds: roles.includes("partner") ? (membershipRes.data ?? []).map((m) => m.organization_id as string) : [],
-    isStaff: roles.some((r) => STAFF_ROLES.includes(r)),
+    isStaff,
   };
 });
 

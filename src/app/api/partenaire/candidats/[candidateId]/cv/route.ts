@@ -14,7 +14,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/partenaire/
   const { candidateId } = await ctx.params;
   if (!isUuid(candidateId)) return new NextResponse("Introuvable", { status: 404 });
   const session = await getSession();
-  if (!session || session.partnerOrganizationIds.length === 0) return new NextResponse("Accès refusé", { status: 403 });
+  if (!session?.profile.is_active || session.partnerOrganizationIds.length === 0) return new NextResponse("Accès refusé", { status: 403 });
 
   const supabase = await createClient();
   // partner_cv_document et la politique de stockage n'autorisent que le CV courant d'un candidat visible
