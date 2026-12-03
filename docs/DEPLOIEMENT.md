@@ -103,13 +103,15 @@ Dans le tableau de bord Supabase (*Authentication*) :
    Durée maximale imposée par le site (`src/lib/auth/session-policy.ts`) : **30 jours** pour tout compte,
    **12 heures** pour le personnel YEN (aussi appliquée par la base, migration 17). Avec le plan Pro, régler
    en plus *Time-box user sessions* et *Inactivity timeout* (par exemple 30 jours et 7 jours).
-7. **CAPTCHA** (recommandé) : *Authentication › Attack Protection* › Cloudflare Turnstile ou hCaptcha, contre
-   les inscriptions et connexions automatisées. Le site limite déjà les tentatives par adresse IP et par compte,
-   mais ces compteurs sont en mémoire et propres à chaque instance du serveur.
+7. **CAPTCHA** (prochaine étape, demande du code) : Supabase sait exiger un CAPTCHA (Cloudflare Turnstile ou
+   hCaptcha, réglage *Enable CAPTCHA protection* de la protection contre les robots, dans les réglages
+   d'authentification), mais le site doit d'abord afficher le widget et transmettre son jeton à Supabase.
+   **Ne pas l'activer avant** : toutes les connexions et inscriptions seraient refusées. Le site limite déjà les
+   tentatives par adresse IP et par compte, mais ces compteurs sont en mémoire et propres à chaque instance.
 
 ## Pare-feu Vercel (recommandé)
 
-*Project › Firewall* : ajouter une règle de limitation de débit (*Rate Limit*) sur les pages `/connexion`,
+*Project › Firewall* (selon l'offre Vercel) : ajouter une règle de limitation de débit (*Rate Limit*) sur les pages `/connexion`,
 `/inscription`, `/verification` et `/mot-de-passe-oublie` (par exemple 30 requêtes par minute et par adresse IP),
 et activer *Attack Challenge Mode* en cas d'attaque. Ces règles s'appliquent avant le site, sur toutes les instances.
 
@@ -132,7 +134,7 @@ Les actions de l'équipe YEN (rôles, exports, décisions…) sont tracées en b
 - [ ] Politique de confidentialité et CGU validées par YEN
 - [ ] `UPLOAD_SIGNING_SECRET` configurée (aucun bandeau « Clé de signature des dépôts manquante »)
 - [ ] Sauvegardes : workflow « Sauvegarde de la base » configuré (`docs/SAUVEGARDES.md`) ou plan Pro, restauration testée
-- [ ] CAPTCHA Supabase et limitation de débit du pare-feu Vercel activés
+- [ ] Limitation de débit du pare-feu Vercel activée (CAPTCHA : seulement après son intégration au site)
 - [ ] Clé IA configurée (facultatif) et consentements expliqués aux candidats
 - [ ] Antivirus configuré (recommandé)
 - [ ] `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:db`, `npm run test:e2e` au vert
