@@ -97,9 +97,18 @@ export async function runAction<T>(
   }
 }
 
+/**
+ * Adresse IP du visiteur, pour la limitation des tentatives. x-real-ip est posé par l'hébergeur
+ * (Vercel l'écrase à chaque requête, comme x-forwarded-for) ; à défaut, la DERNIÈRE adresse de
+ * x-forwarded-for est celle qu'a vue le proxy de l'hébergeur : la première peut être inventée par
+ * le visiteur derrière un proxy qui ajoute sa propre entrée (nginx…), ce qui contournerait la limite.
+ */
 export async function clientIp(): Promise<string> {
   const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "inconnu";
+  const real = h.get("x-real-ip")?.trim();
+  if (real) return real.slice(0, 64);
+  const chain = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return chain.at(-1)?.slice(0, 64) || "inconnu";
 }
 
 /**

@@ -4,7 +4,8 @@
  * et statuts en base. Nécessite TEST_DATABASE_URL (PostgreSQL local).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asUser, candidateId, createAuthUser, createTestDatabase, grantRole, type Db } from "./helpers";
+import { cvReceiptPayload } from "@/features/documents/receipt";
+import { asUser, candidateId, createAuthUser, createTestDatabase, grantRole, signedReceipt, type Db } from "./helpers";
 
 const url = process.env.TEST_DATABASE_URL;
 const d = url ? describe : describe.skip;
@@ -261,7 +262,10 @@ d("Fonctions serveur sans clé de service", () => {
 
   describe("Documents", () => {
     it("un CV ne s'enregistre que dans le dossier du candidat, avec versions et suppression logique", async () => {
-      const reg = (path: string) => rpc<{ id: string }>(U.alice, "select public.register_cv_document($1, 'cv.pdf', 1000, $2, 'controle_basique_ok', null, 1, 'extrait', 'Texte du CV') id", [path, "a".repeat(64)], { commit: true });
+      // reçu signé par le serveur (migration 17) : sans lui, le texte fourni serait ignoré
+      const reg = async (path: string) => rpc<{ id: string }>(U.alice, "select public.register_cv_document($1, 'cv.pdf', 1000, $2, 'controle_basique_ok', null, 1, 'extrait', 'Texte du CV', $3) id",
+        [path, "a".repeat(64), await signedReceipt(db, cvReceiptPayload({ userId: U.alice, path, sha256: "a".repeat(64), size: 1000, scanStatus: "controle_basique_ok", textStatus: "extrait", text: "Texte du CV" }))],
+        { commit: true });
       await expect(reg(`${U.bob}/vol.pdf`)).rejects.toThrow(/Chemin de stockage invalide/);
       const [v1] = await reg(`${U.alice}/v1.pdf`);
       const [v2] = await reg(`${U.alice}/v2.pdf`);

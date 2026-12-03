@@ -17,6 +17,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/documents/[i
   if (!isUuid(id)) return new NextResponse("Document introuvable", { status: 404 });
   const session = await getSession();
   if (!session) return new NextResponse("Authentification requise", { status: 401 });
+  if (!session.profile.is_active) return new NextResponse("Compte désactivé", { status: 403 });
 
   const supabase = await createClient();
   const { data: doc } = await supabase

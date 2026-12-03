@@ -12,7 +12,7 @@ import { toCsv } from "@/features/reporting/export";
  */
 export async function GET(req: NextRequest) {
   const session = await getSession();
-  if (!session?.permissions.has("reports.export") || !session.permissions.has("candidates.read")) return new NextResponse("Accès refusé", { status: 403 });
+  if (!session?.profile.is_active || !session.permissions.has("reports.export") || !session.permissions.has("candidates.read")) return new NextResponse("Accès refusé", { status: 403 });
   const sp = req.nextUrl.searchParams;
   const supabase = await createClient();
   const all = [];

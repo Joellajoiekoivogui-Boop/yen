@@ -10,7 +10,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Export du rapport d'insertion (CSV ou PDF) — permission reports.export, accès journalisé. */
 export async function GET(req: NextRequest) {
   const session = await getSession();
-  if (!session?.permissions.has("reports.export") || !session.permissions.has("reports.view")) return new NextResponse("Accès refusé", { status: 403 });
+  if (!session?.profile.is_active || !session.permissions.has("reports.export") || !session.permissions.has("reports.view")) return new NextResponse("Accès refusé", { status: 403 });
   const sp = req.nextUrl.searchParams;
   const start = sp.get("debut") ?? "";
   const end = sp.get("fin") ?? "";

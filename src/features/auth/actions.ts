@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { clientIp, dbErrorMessage, fail, logAudit, parseInput, runAction, type ActionResult } from "@/lib/action";
 import { clearLoginFailures, clearOtpFailures, loginRetryAfter, otpRetryAfter, recordLoginFailure, recordOtpFailure, takeEmailRequest } from "@/lib/security/attempts";
+import { securityLog } from "@/lib/security/log";
 import { safeInternalPath } from "@/lib/utils";
 import { getSession, homePathFor } from "@/lib/auth/session";
 import { isSupabaseConfigured, publicEnv } from "@/lib/env";
@@ -38,7 +39,10 @@ export async function signInAction(values: Record<string, unknown>): Promise<Act
     // Échecs comptés ici par (adresse IP, compte) : Supabase Auth ne voit que l'adresse du serveur
     const ip = await clientIp();
     const wait = loginRetryAfter(ip, input.email);
-    if (wait) return fail(`Trop de tentatives de connexion. Réessayez dans ${minutes(wait)} minute(s), ou utilisez « Mot de passe oublié ».`);
+    if (wait) {
+      securityLog("connexion_bloquee", { email: input.email, ip });
+      return fail(`Trop de tentatives de connexion. Réessayez dans ${minutes(wait)} minute(s), ou utilisez « Mot de passe oublié ».`);
+    }
     const supabase = await createClient();
     const { error } = await supabase.auth.signInWithPassword({ email: input.email, password: input.password });
     if (error) {
@@ -50,6 +54,7 @@ export async function signInAction(values: Record<string, unknown>): Promise<Act
       if (isRateLimited(error)) return fail("Trop de connexions en même temps sur la plateforme. Patientez une minute puis réessayez.");
       if (error.code === "invalid_credentials" || error.code === "invalid_grant" || error.status === 400) {
         recordLoginFailure(ip, input.email);
+        securityLog("connexion_echec", { email: input.email, ip });
         // même message que le compte existe ou non
         return fail("Adresse e-mail ou mot de passe incorrect.");
       }
@@ -61,6 +66,7 @@ export async function signInAction(values: Record<string, unknown>): Promise<Act
     const ctx = await getSession();
     if (ctx && !ctx.profile.is_active) {
       await supabase.auth.signOut();
+      securityLog("connexion_compte_desactive", { userId: ctx.userId, ip });
       return fail("Ce compte est désactivé. Contactez l'équipe YEN.");
     }
     // chemins internes uniquement (pas de redirection ouverte)
@@ -158,8 +164,12 @@ const verificationPath = (next: unknown) => {
  * Retourne un message d'erreur, ou null quand la réponse doit être la même que l'adresse ait un compte ou non.
  */
 async function sendLinkAndCode(email: string, create?: Record<string, string>, opts: { resend?: boolean } = {}): Promise<string | null> {
-  const wait = takeEmailRequest(await clientIp(), email);
-  if (wait) return `Trop de demandes d'e-mail pour cette adresse. Réessayez dans ${minutes(wait)} minute(s).`;
+  const ip = await clientIp();
+  const wait = takeEmailRequest(ip, email);
+  if (wait) {
+    securityLog("email_limite", { email, ip });
+    return `Trop de demandes d'e-mail pour cette adresse. Réessayez dans ${minutes(wait)} minute(s).`;
+  }
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
@@ -241,13 +251,17 @@ export async function verifyEmailCodeAction(values: Record<string, unknown>): Pr
     const input = parseInput(verifyEmailCodeSchema, values);
     const ip = await clientIp();
     const wait = otpRetryAfter(ip, input.email);
-    if (wait) return fail(`Trop de codes erronés. Réessayez dans ${minutes(wait)} minute(s), ou demandez un nouveau code.`);
+    if (wait) {
+      securityLog("code_bloque", { email: input.email, ip });
+      return fail(`Trop de codes erronés. Réessayez dans ${minutes(wait)} minute(s), ou demandez un nouveau code.`);
+    }
     const supabase = await createClient();
     const { error } = await supabase.auth.verifyOtp({ email: input.email, token: input.code, type: "email" });
     if (error) {
       if (isRateLimited(error)) return fail("Trop de vérifications en même temps sur la plateforme. Patientez une minute puis réessayez.");
       if (error.code === "otp_expired" || error.status === 403) {
         recordOtpFailure(ip, input.email);
+        securityLog("code_echec", { email: input.email, ip });
         return fail("Code incorrect ou expiré. Vérifiez le dernier e-mail reçu (un nouveau code remplace le précédent) ou demandez un nouveau code.");
       }
       console.error("[vérification] refus Supabase Auth", error.code, error.status);
@@ -299,8 +313,12 @@ export async function requestPasswordResetAction(values: Record<string, unknown>
     if (!isSupabaseConfigured()) return fail(NOT_CONFIGURED);
     const input = parseInput(resetRequestSchema, values);
     // plafond par adresse : un seul visiteur ne peut pas épuiser le quota d'e-mails du projet
-    const wait = takeEmailRequest(await clientIp(), input.email);
-    if (wait) return fail(`Trop de demandes de réinitialisation. Réessayez dans ${minutes(wait)} minute(s).`);
+    const ip = await clientIp();
+    const wait = takeEmailRequest(ip, input.email);
+    if (wait) {
+      securityLog("email_limite", { email: input.email, ip });
+      return fail(`Trop de demandes de réinitialisation. Réessayez dans ${minutes(wait)} minute(s).`);
+    }
     const supabase = await createClient();
     const { error } = await supabase.auth.resetPasswordForEmail(input.email, {
       redirectTo: `${publicEnv.siteUrl}/auth/callback?suivant=/reinitialiser-mot-de-passe`,
@@ -345,6 +363,7 @@ export async function updatePasswordAction(values: Record<string, unknown>): Pro
       if (wrong) {
         if (isRateLimited(wrong)) return fail("Trop de demandes en même temps sur la plateforme. Patientez une minute puis réessayez.");
         recordLoginFailure(ip, ctx.email);
+        securityLog("mot_de_passe_actuel_errone", { userId: ctx.userId, ip });
         return fail("Mot de passe actuel incorrect. Si vous vous connectez avec Google ou l'avez oublié, utilisez « Mot de passe oublié » sur la page de connexion.");
       }
       await check.auth.signOut({ scope: "local" });
@@ -359,6 +378,7 @@ export async function updatePasswordAction(values: Record<string, unknown>): Pro
     const others = await supabase.auth.signOut({ scope: "others" });
     if (others.error) console.error("[mot de passe] fermeture des autres sessions impossible", others.error.code);
     await logAudit(ctx.userId, "password_changed", "profiles", ctx.userId);
+    securityLog("mot_de_passe_modifie", { userId: ctx.userId, ip: await clientIp() });
     return { ok: true, message: "Mot de passe mis à jour. Vos autres appareils ont été déconnectés.", data: { redirectTo: homePathFor(ctx) } };
   });
 }
@@ -369,6 +389,7 @@ export async function signOutEverywhereAction(): Promise<ActionResult> {
     const supabase = await createClient();
     await supabase.auth.signOut({ scope: "global" });
     await logAudit(ctx.userId, "sessions_revoked", "profiles", ctx.userId);
+    securityLog("sessions_revoquees", { userId: ctx.userId, ip: await clientIp() });
     return { ok: true, message: "Toutes vos sessions ont été fermées." };
   });
 }

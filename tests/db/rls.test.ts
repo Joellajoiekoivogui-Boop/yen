@@ -6,7 +6,8 @@
  * Prérequis : TEST_DATABASE_URL=postgres://postgres@localhost:54329/postgres
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asUser, candidateId, createAuthUser, createTestDatabase, grantRole, type Db } from "./helpers";
+import { certificateReceiptPayload } from "@/features/documents/receipt";
+import { asUser, candidateId, createAuthUser, createTestDatabase, grantRole, signedReceipt, type Db } from "./helpers";
 
 const url = process.env.TEST_DATABASE_URL;
 const d = url ? describe : describe.skip;
@@ -209,8 +210,12 @@ d("Sécurité base de données (RLS)", () => {
 
     it("un nouveau justificatif annule la vérification faite par YEN et retire l'ancien", async () => {
       const cert = await db.query("insert into public.candidate_certifications (candidate_id, name, issuer, verification_status) values ($1, 'PL-300', 'Microsoft', 'verifie') returning id", [alice]);
-      const attach = (path: string, mime: string) => asUser(db, U.alice, () => db.query(
-        "select public.attach_certificate_document($1, $2, 'certificat', $3, 100, repeat('a', 64), 'sain', null) r", [cert.rows[0].id, path, mime]), { commit: true });
+      // reçu signé par le serveur (migration 17) : sans lui, le justificatif serait « non analysé »
+      const attach = async (path: string, mime: string) => {
+        const receipt = await signedReceipt(db, certificateReceiptPayload({ userId: U.alice, path, sha256: "a".repeat(64), size: 100, mime, scanStatus: "sain" }));
+        return asUser(db, U.alice, () => db.query(
+          "select public.attach_certificate_document($1, $2, 'certificat', $3, 100, repeat('a', 64), 'sain', null, $4) r", [cert.rows[0].id, path, mime, receipt]), { commit: true });
+      };
       const first = (await attach(`${U.alice}/c1.webp`, "image/webp")).rows[0].r;
       const second = (await attach(`${U.alice}/c2.pdf`, "application/pdf")).rows[0].r;
       expect(second.old_storage_path).toBe(`${U.alice}/c1.webp`);

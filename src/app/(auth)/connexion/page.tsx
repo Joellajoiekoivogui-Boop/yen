@@ -34,6 +34,7 @@ export default async function SignInPage(props: PageProps<"/connexion">) {
         {error === "google" && <Alert tone="error">La connexion avec Google n&apos;a pas abouti. Réessayez, ou utilisez votre adresse e-mail.</Alert>}
         {error === "google_indisponible" && <Alert tone="warning">La connexion avec Google n&apos;est pas encore activée sur la plateforme. Utilisez votre adresse e-mail.</Alert>}
         {param(sp.confirme) && <Alert tone="success">Adresse e-mail confirmée. Vous pouvez vous connecter.</Alert>}
+        {param(sp.session) === "expiree" && <Alert tone="info">Votre session a expiré : par sécurité, reconnectez-vous.</Alert>}
         {google && (
           <>
             <GoogleSignInButton next={next} acceptTerms />

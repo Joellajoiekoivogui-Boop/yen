@@ -23,6 +23,8 @@ export function serverEnv() {
     aiModel: process.env.AI_MODEL ?? "claude-opus-5-5",
     aiTimeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 120_000),
     clamavScanUrl: process.env.CLAMAV_SCAN_URL ?? "",
+    // clé partagée avec la base (private.app_secrets) pour signer les reçus de dépôt de fichiers
+    uploadSigningSecret: (process.env.UPLOAD_SIGNING_SECRET ?? "").trim(),
     emailProvider: process.env.EMAIL_PROVIDER ?? "none",
     smsProvider: process.env.SMS_PROVIDER ?? "none",
     whatsappProvider: process.env.WHATSAPP_PROVIDER ?? "none",

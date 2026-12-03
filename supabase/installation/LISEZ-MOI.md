@@ -13,7 +13,11 @@ Dans Supabase → **SQL Editor** → *New query*, coller puis **Run**, dans cet 
    - surface d'exposition minimale (aucune fonction ni donnée accessible sans connexion hors catalogue) ;
    - certificats simplifiés : formation suivie, organisme, période de la formation et justificatif ;
    - sécurité de l'IA : propositions de note de l'IA invisibles du candidat avant validation, résultats
-     d'analyse non modifiables, plafond horaire des analyses lancées par l'équipe.
+     d'analyse non modifiables, plafond horaire des analyses lancées par l'équipe ;
+   - audit de décembre 2026 : dépôts de fichiers signés par le serveur, fichiers enregistrés non
+     remplaçables, droits du personnel limités aux sessions de moins de 12 heures. **Ensuite**, copier la clé
+     `select value from private.app_secrets where name = 'upload_signing_key';` dans la variable
+     `UPLOAD_SIGNING_SECRET` du serveur (voir `docs/DEPLOIEMENT.md`).
 
    Ce fichier peut être exécuté plusieurs fois sans risque, même si une version précédente a déjà été
    exécutée : **ré-exécutez-le après chaque mise à jour du site**. Tant qu'il manque, un bandeau rouge

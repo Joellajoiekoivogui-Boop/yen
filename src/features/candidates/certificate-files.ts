@@ -6,6 +6,7 @@ import { sanitizeFilename } from "@/features/cv/pdf-validation";
 import { scanFile } from "@/features/cv/scanner";
 import { checkCertificateFile, FILE_TYPES } from "@/features/documents/file-validation";
 import { inspectPdf } from "@/features/documents/inspect-pdf";
+import { certificateReceiptPayload, uploadReceipt } from "@/features/documents/receipt";
 import { DOCUMENTS_BUCKET as BUCKET, isTemporaryUploadPath, storeValidatedFile, takeTemporaryUpload } from "@/features/documents/uploads";
 import { dbErrorMessage, fail, logAudit, parseInput, runAction, type ActionResult } from "@/lib/action";
 import { createClient } from "@/lib/supabase/server";
@@ -86,6 +87,10 @@ export async function saveCertificateAction(values: Record<string, unknown>): Pr
         p_sha256: file.sha256,
         p_scan_status: file.scanStatus,
         p_scan_details: file.scanDetails,
+        // reçu signé : justificatif contrôlé par le serveur (sinon enregistré « non analysé »)
+        p_receipt: uploadReceipt(certificateReceiptPayload({
+          userId: ctx.userId, path: file.path, sha256: file.sha256, size: file.size, mime: file.mime, scanStatus: file.scanStatus,
+        })),
       });
       if (att.error || !att.data) {
         await supabase.storage.from(BUCKET).remove([file.path]);

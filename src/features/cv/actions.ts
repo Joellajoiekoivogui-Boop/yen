@@ -8,6 +8,7 @@ import { dbErrorMessage, fail, logAudit, runAction, type ActionResult } from "@/
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/utils";
 import { refreshPipelineStatus } from "@/features/candidates/pipeline";
+import { cvReceiptPayload, uploadReceipt } from "@/features/documents/receipt";
 import { checkPdf, sanitizeFilename } from "./pdf-validation";
 import { scanFile } from "./scanner";
 
@@ -56,10 +57,16 @@ export async function uploadCvAction(input: { path: string; filename: string }):
     const path = await storeValidatedFile(supabase, ctx.userId, bytes, "pdf");
     if (!path) return fail("Le fichier n'a pas pu être stocké : votre espace est peut-être plein (40 fichiers). Supprimez d'anciennes versions puis réessayez.");
 
-    const text = pdf.text;
+    // texte normalisé (aucun caractère nul ni demi-caractère Unicode) : identique à celui que la base vérifie
+    const text = pdf.text.replace(/\u0000/g, "").toWellFormed();
     const extractionStatus = text.length >= 150 ? "extrait" : "ocr_requis";
+    const storedText = extractionStatus === "extrait" ? text.slice(0, 200_000).toWellFormed() : null;
 
-    // Nouvelle version courante (numéro et bascule calculés en base, en une transaction)
+    // Nouvelle version courante (numéro et bascule calculés en base, en une transaction). Le reçu signé
+    // atteste que ce fichier et ce texte ont été contrôlés par le serveur (sinon : « non analysé »).
+    const receipt = uploadReceipt(cvReceiptPayload({
+      userId: ctx.userId, path, sha256: check.sha256, size: bytes.byteLength, scanStatus: scan.status, textStatus: extractionStatus, text: storedText,
+    }));
     const reg = await supabase.rpc("register_cv_document", {
       p_storage_path: path,
       p_filename: sanitizeFilename(filename),
@@ -69,7 +76,8 @@ export async function uploadCvAction(input: { path: string; filename: string }):
       p_scan_details: scan.details,
       p_page_count: pdf.pageCount,
       p_text_status: extractionStatus,
-      p_text: extractionStatus === "extrait" ? text.slice(0, 200_000) : null,
+      p_text: storedText,
+      p_receipt: receipt,
     });
     if (reg.error) {
       await supabase.storage.from(CV_BUCKET).remove([path]);
